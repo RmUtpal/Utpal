@@ -1,0 +1,186 @@
+# create_ecommerce_zip.py
+# Creates a demo e-commerce static site ZIP with products, pages, cart flow, and bKash instructions.
+from zipfile import ZipFile
+from pathlib import Path
+from PIL import Image, ImageDraw, ImageFont
+import os, json, random
+
+base = Path.cwd() / "ecommerce_full"
+if base.exists():
+    import shutil
+    shutil.rmtree(base)
+base.mkdir(parents=True, exist_ok=True)
+folders = ["css", "js", "images", "assets", "data", "pages"]
+for f in folders:
+    (base / f).mkdir(parents=True, exist_ok=True)
+
+# CSS (animated shapes / boutique look)
+css = """/* styles.css (trimmed for brevity) */
+:root{--accent:#ff6b81;--accent-2:#6bd3b7;--bg:#fff7fb;--card:#fff;--muted:#666;--max-width:1200px}
+*{box-sizing:border-box}html,body{height:100%;margin:0;font-family:Inter,Arial;background:var(--bg);color:#111}
+.container{max-width:var(--max-width);margin:0 auto;padding:18px}
+.header{display:flex;justify-content:space-between;align-items:center;padding:18px 0}
+.brand{display:flex;align-items:center;gap:12px}
+.brand img{width:64px;height:64px;border-radius:12px;object-fit:cover;box-shadow:0 6px 18px rgba(0,0,0,0.08)}
+.hero{display:grid;grid-template-columns:1fr 420px;gap:18px;align-items:center;margin-top:12px}
+.hero-card{background:linear-gradient(180deg,#fff,#fff);border-radius:16px;padding:22px;position:relative;overflow:hidden}
+.shape{position:absolute;border-radius:16px;opacity:0.9;filter:blur(6px);animation:float 6s ease-in-out infinite}
+.shape.s1{width:160px;height:160px;right:-40px;top:-40px;background:linear-gradient(135deg,var(--accent),#ffd1e0);animation-duration:8s;}
+.shape.s2{width:120px;height:120px;left:-30px;bottom:-30px;background:linear-gradient(135deg,var(--accent-2),#c8fff0);animation-duration:10s;animation-delay:1s;}
+@keyframes float{0%{transform:translateY(0) rotate(0deg)}50%{transform:translateY(-14px) rotate(6deg)}100%{transform:translateY(0) rotate(0deg)}}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
+.card{background:var(--card);padding:12px;border-radius:12px;box-shadow:0 10px 30px rgba(15,15,30,0.04);display:flex;flex-direction:column;gap:8px;transition:transform .18s ease}
+.card img{width:100%;height:200px;object-fit:cover;border-radius:8px}
+.btn{background:var(--accent);color:#fff;padding:10px 14px;border-radius:10px;border:none;cursor:pointer}
+.btn.secondary{background:transparent;border:1px solid rgba(0,0,0,0.06);color:#111}
+.cart-drawer{position:fixed;right:18px;top:88px;width:360px;background:#fff;border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,0.12);transform:translateX(120%);transition:transform .28s;z-index:60;max-height:80vh;overflow:auto}
+.cart-drawer.open{transform:translateX(0)}
+@media (max-width:880px){ .hero{grid-template-columns:1fr} .cart-drawer{width:100%;left:0;right:0;top:auto;bottom:0;transform:translateY(120%)} .cart-drawer.open{transform:translateY(0)} }
+"""
+(base / "css" / "styles.css").write_text(css, encoding="utf-8")
+
+# JS (cart, products, order flow, payment redirect to bkash instructions)
+js = """// app.js - cart & checkout demo (localStorage)
+const PRODUCTS = JSON.parse(localStorage.getItem('demo_products')) || [];
+const CART_KEY = 'demo_cart_v2';
+function readCart(){ try{return JSON.parse(localStorage.getItem(CART_KEY))||{} }catch(e){return{}} }
+function saveCart(c){ localStorage.setItem(CART_KEY, JSON.stringify(c)); updateCartUI(); }
+function addToCart(id, qty=1){ const cart = readCart(); cart[id] = (cart[id]||0)+qty; saveCart(cart); animateCartCount(); }
+function changeQty(id, qty){ const cart = readCart(); if(qty<=0) delete cart[id]; else cart[id] = qty; saveCart(cart); }
+function removeFromCart(id){ const cart = readCart(); delete cart[id]; saveCart(cart); }
+function cartItemsDetailed(){ const cart = readCart(); const items=[]; for(const k of Object.keys(cart)){ const p = PRODUCTS.find(x=>x.id===Number(k)); if(p) items.push({...p, qty:cart[k]}); } return items; }
+function cartSubtotal(){ return cartItemsDetailed().reduce((s,i)=>s+i.price*i.qty,0); }
+function updateCartUI(){ const count = cartItemsDetailed().reduce((s,i)=>s+i.qty,0); document.querySelectorAll('.cart-count').forEach(e=>e.textContent = count); const body = document.getElementById('cart-items'); if(!body) return; const items = cartItemsDetailed(); body.innerHTML = items.length? items.map(i=>`<div class="cart-item"><img src="${i.image}" style="width:64px;height:64px;border-radius:8px"><div style="flex:1"><div style="font-weight:600">${i.title}</div><div style="font-size:13px;color:#666">৳${i.price} × <input type="number" min="0" value="${i.qty}" onchange="onQtyChange(${i.id}, this.value)"></div></div><div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end"><div style="font-weight:700">৳${i.price*i.qty}</div><button style="background:transparent;border:none;color:#c33;cursor:pointer" onclick="removeFromCart(${i.id})">Remove</button></div></div>`).join('') : '<div style="padding:12px;color:#777">Your cart is empty</div>'; document.getElementById('cart-subtotal').textContent = '৳' + cartSubtotal(); }
+window.onQtyChange = function(id,v){ changeQty(id, Number(v)); }
+window.addToCart = addToCart;
+window.removeFromCart = removeFromCart;
+document.addEventListener('click', function(e){ if(e.target.matches('#open-cart')){ document.getElementById('cart-drawer').classList.add('open'); updateCartUI(); } if(e.target.matches('#close-cart')){ document.getElementById('cart-drawer').classList.remove('open'); } });
+function startCheckout(){ const items = cartItemsDetailed(); if(items.length===0){ alert('Cart is empty'); return; } const order = { id: 'ORD'+Date.now().toString(36).toUpperCase(), items: items, subtotal: cartSubtotal(), created: new Date().toISOString() }; localStorage.setItem('demo_order', JSON.stringify(order)); window.location.href = '/pages/confirm.html'; }
+function placeOrderAndPay(){ const order = JSON.parse(localStorage.getItem('demo_order')||'{}'); if(!order||!order.id){ alert('No order found'); return; } order.placed = true; order.paid = false; order.payment_number = '8801814973095'; localStorage.setItem('demo_order', JSON.stringify(order)); window.location.href = '/pages/payment.html'; }
+function confirmPaymentAndFinish(){ const order = JSON.parse(localStorage.getItem('demo_order')||'{}'); if(!order||!order.id){ alert('No order found'); return; } order.paid = true; order.paid_at = new Date().toISOString(); localStorage.setItem('demo_order', JSON.stringify(order)); localStorage.removeItem('demo_cart_v2'); window.location.href = '/pages/thankyou.html'; }
+function animateCartCount(){ document.querySelectorAll('.cart-count').forEach(el=>{ el.style.transform='scale(1.18)'; setTimeout(()=>el.style.transform='scale(1)',200); }); }
+document.addEventListener('DOMContentLoaded', function(){ fetch('/data/products.json').then(r=>r.json()).then(data=>{ localStorage.setItem('demo_products', JSON.stringify(data)); while(PRODUCTS.length) PRODUCTS.pop(); data.forEach(p=>PRODUCTS.push(p)); if(typeof window.renderProducts === 'function') window.renderProducts(); updateCartUI(); }).catch(err=>{ if(typeof window.renderProducts === 'function') window.renderProducts(); updateCartUI(); }); });
+"""
+
+(base / "js" / "app.js").write_text(js, encoding="utf-8")
+
+# Create product data
+categories = ["Necklaces","Earrings","Bracelets","Rings","Sets"]
+products = []
+desc_samples = [
+    "Handmade with love, perfect for daily wear.",
+    "Lightweight and elegant — premium finish.",
+    "Adjustable size and hypoallergenic materials.",
+    "Statement piece for special occasions."
+]
+for i in range(1,13):
+    cat = categories[i % len(categories)]
+    products.append({
+        "id": i,
+        "title": f"{cat[:-1] if cat.endswith('s') else cat} Sample {i}",
+        "price": random.choice([450,680,980,1200,1450,2200]),
+        "category": cat,
+        "image": f"/images/product-{i}.jpg",
+        "desc": random.choice(desc_samples)
+    })
+with open(base / "data" / "products.json", "w", encoding="utf-8") as f:
+    json.dump(products, f, ensure_ascii=False, indent=2)
+
+# Generate placeholder images
+try:
+    font = ImageFont.truetype("DejaVuSans-Bold.ttf", 48)
+except:
+    font = ImageFont.load_default()
+for i in range(1,13):
+    img = Image.new("RGB", (900,900), color=(255, 245 - (i*3 % 60), 240))
+    d = ImageDraw.Draw(img)
+    text = f"Product {i}"
+    w,h = d.textsize(text, font=font)
+    d.text(((900-w)/2,420), text, fill=(70,40,60), font=font)
+    img.save(base / "images" / f"product-{i}.jpg", quality=85)
+
+logo = Image.new("RGB", (400,400), color=(255,255,255))
+d = ImageDraw.Draw(logo)
+d.ellipse([10,10,390,390], fill=(255,235,240))
+d.text((110,170), "MyShop", fill=(90,20,60), font=font)
+logo.save(base / "images" / "logo.png")
+banner = Image.new("RGB", (1200,600), color=(255,245,250))
+d = ImageDraw.Draw(banner)
+d.text((60,220), "Handmade Jewelry — Curated Collections", fill=(90,20,60), font=font)
+banner.save(base / "images" / "banner.jpg", quality=85)
+placeholder = Image.new("RGB",(600,400), color=(245,245,245))
+ImageDraw.Draw(placeholder).text((20,180), "Image placeholder", fill=(120,120,120), font=font)
+placeholder.save(base / "images" / "placeholder.png")
+favicon = Image.new("RGB",(32,32), color=(90,20,60)); favicon.save(base / "assets" / "favicon.ico")
+
+# HTML pages (index, products, product template, confirm, payment (bkash), thankyou, about)
+index_html = f\"\"\"<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>MyShop — Handmade Jewelry</title><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/css/styles.css"><link rel="icon" href="/assets/favicon.ico"></head><body>
+<div class="container">
+<header class="header"><div class="brand"><img src="/images/logo.png" alt="logo"><div><h1>MyShop</h1><div style="font-size:13px;color:#666">Handmade · Women-friendly · Fast delivery</div></div></div>
+<nav class="nav"><a href="/index.html">Home</a><a href="/pages/products.html">Products</a><a href="/pages/about.html">About</a><button id="open-cart">Cart <span class="cart-count">0</span></button></nav></header>
+<section class="hero"><div class="hero-card"><div class="shape s1"></div><div class="shape s2"></div><h2>Beautiful handmade jewelry — curated collections</h2><p>Explore necklaces, earrings, bracelets, rings and sets. Free delivery over ৳2,000.</p><div style="margin-top:12px"><a href="/pages/products.html" class="btn">Shop Collection</a><button class="btn secondary" onclick="location.href='/pages/about.html'">Learn More</button></div></div><div style="border-radius:12px;overflow:hidden;box-shadow:0 12px 30px rgba(0,0,0,0.06)"><img src="/images/banner.jpg" alt="banner" style="width:100%;height:100%;object-fit:cover"></div></section>
+<section class="products page" style="margin-top:18px"><h3 style="margin:6px 0 12px">Featured Products</h3><div class="grid" id="featured-grid"></div></section>
+<footer>© 2025 MyShop — Crafted in Bangladesh.</footer></div>
+<aside class="cart-drawer" id="cart-drawer" aria-hidden="true"><div class="cart-header"><strong>Your Cart</strong><button id="close-cart">Close</button></div><div class="cart-body" id="cart-items"></div><div class="cart-footer"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><span>Subtotal</span><strong id="cart-subtotal">৳0</strong></div><div style="display:flex;gap:8px"><button class="btn" onclick="startCheckout()">Checkout</button><a href="/pages/products.html" class="btn secondary">View All</a></div></div></aside>
+<script src="/js/app.js"></script>
+<script>
+window.renderProducts = function(){
+  fetch('/data/products.json').then(r=>r.json()).then(data=>{
+    const grid = document.getElementById('featured-grid');
+    grid.innerHTML = data.slice(0,6).map(p=>`<article class="card"><img src="${p.image}" alt="${p.title}"><h3>${p.title}</h3><div class="meta">${p.desc}</div><div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px"><div class="price">৳${p.price}</div><div><button class="btn" onclick="location.href='/pages/product.html?id=${p.id}'">View</button></div></div></article>`).join('');
+  });
+};
+</script></body></html>\"\"\"
+(base / "index.html").write_text(index_html, encoding="utf-8")
+
+# products.html
+products_html = \"\"\"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Products — MyShop</title><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/css/styles.css"></head><body><div class="container"><header class="header"><div class="brand"><img src="/images/logo.png" alt="logo"><div><h1>MyShop</h1></div></div><nav class="nav"><a href="/index.html">Home</a><a href="/pages/products.html">Products</a><a href="/pages/about.html">About</a><button id="open-cart">Cart <span class="cart-count">0</span></button></nav></header><main class="page container"><h2>All Products</h2><div style="display:flex;gap:12px;align-items:center;margin:12px 0"><select id="filter-cat"><option value=\"\">All Categories</option></select><input id="search" placeholder="Search products..." style="padding:8px;border-radius:8px;border:1px solid #eee;flex:1"></div><div class="grid" id="products-grid"></div></main><footer>© 2025 MyShop</footer></div><aside class="cart-drawer" id="cart-drawer" aria-hidden="true"><div class="cart-header"><strong>Your Cart</strong><button id="close-cart">Close</button></div><div class="cart-body" id="cart-items"></div><div class="cart-footer"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><span>Subtotal</span><strong id="cart-subtotal">৳0</strong></div><div style="display:flex;gap:8px"><button class="btn" onclick="startCheckout()">Checkout</button><a href=\"/pages/products.html\" class=\"btn secondary\">Continue</a></div></div></aside><script src=\"/js/app.js\"></script><script>function populateFilters(data){const cats=Array.from(new Set(data.map(p=>p.category)));const sel=document.getElementById('filter-cat');cats.forEach(c=>{const opt=document.createElement('option');opt.value=c;opt.textContent=c;sel.appendChild(opt);});}window.renderProducts=function(){fetch('/data/products.json').then(r=>r.json()).then(data=>{populateFilters(data);const grid=document.getElementById('products-grid');grid.innerHTML=data.map(p=>`<article class=\"card\"><img src=\"${p.image}\" alt=\"${p.title}\"><h3>${p.title}</h3><div class=\"meta\">${p.desc}</div><div style=\"display:flex;justify-content:space-between;align-items:center;margin-top:8px\"><div class=\"price\">৳${p.price}</div><div style=\"display:flex;gap:8px\"><button class=\"btn\" onclick=\"location.href='/pages/product.html?id=${p.id}'\">View</button><button class=\"btn secondary\" onclick=\"addToCart(${p.id})\">Add</button></div></div></article>`).join('');});};document.addEventListener('input', function(e){ if(e.target.id === 'search' || e.target.id === 'filter-cat'){ fetch('/data/products.json').then(r=>r.json()).then(data=>{ let list=data; const q=document.getElementById('search').value.toLowerCase(); const cat=document.getElementById('filter-cat').value; if(cat) list=list.filter(p=>p.category===cat); if(q) list=list.filter(p=>p.title.toLowerCase().includes(q)||p.desc.toLowerCase().includes(q)); const grid=document.getElementById('products-grid'); grid.innerHTML=list.map(p=>`<article class=\"card\"><img src=\"${p.image}\" alt=\"${p.title}\"><h3>${p.title}</h3><div class=\"meta\">${p.desc}</div><div style=\"display:flex;justify-content:space-between;align-items:center;margin-top:8px\"><div class=\"price\">৳${p.price}</div><div style=\"display:flex;gap:8px\"><button class=\"btn\" onclick=\"location.href='/pages/product.html?id=${p.id}'\">View</button><button class=\"btn secondary\" onclick=\"addToCart(${p.id})\">Add</button></div></div></article>`).join(''); }); } });</script></body></html>\"\"\"
+(base / "pages" / "products.html").write_text(products_html, encoding="utf-8")
+
+# product.html
+product_html = \"\"\"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Product — MyShop</title><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/css/styles.css"></head><body><div class="container"><header class="header"><div class="brand"><img src="/images/logo.png" alt="logo"><div><h1>MyShop</h1></div></div><nav class="nav"><a href="/index.html">Home</a><a href="/pages/products.html">Products</a><button id="open-cart">Cart <span class="cart-count">0</span></button></nav></header><main class="page"><div id="product-root" class="detail container"></div></main><footer>© 2025 MyShop</footer></div><aside class="cart-drawer" id="cart-drawer" aria-hidden="true"><div class="cart-header"><strong>Your Cart</strong><button id="close-cart">Close</button></div><div class="cart-body" id="cart-items"></div><div class="cart-footer"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><span>Subtotal</span><strong id="cart-subtotal">৳0</strong></div><div style="display:flex;gap:8px"><button class="btn" onclick="startCheckout()">Checkout</button></div></div></aside><script src="/js/app.js"></script><script>function qs(name){const url=new URL(location.href);return url.searchParams.get(name);}function renderDetail(p){const root=document.getElementById('product-root');root.innerHTML=`<div class="media"><img src="${p.image}" alt="${p.title}"></div><div class="info"><h2>${p.title}</h2><div class="meta">${p.desc}</div><div style="margin-top:12px"><strong class="price">৳${p.price}</strong></div><div style="margin-top:12px" class="qty"><label>Qty</label><input type="number" id="qty" value="1" min="1" style="padding:8px;border-radius:8px;border:1px solid #eee;width:80px"></div><div style="margin-top:12px;display:flex;gap:8px"><button class="btn" onclick="addToCart(${p.id}, Number(document.getElementById('qty').value))">Add to Cart</button><button class="btn secondary" onclick="location.href='/pages/confirm.html'">Buy Now</button></div></div>`;}document.addEventListener('DOMContentLoaded', function(){const id=Number(qs('id')||0);fetch('/data/products.json').then(r=>r.json()).then(data=>{const p = data.find(x=>x.id===id) || data[0];renderDetail(p);});});</script></body></html>\"\"\"
+(base / "pages" / "product.html").write_text(product_html, encoding="utf-8")
+
+# confirm, payment (bkash) and thankyou pages
+confirm_html = \"\"\"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Confirm Order — MyShop</title><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/css/styles.css"></head><body><div class="container"><header class="header"><div class="brand"><img src="/images/logo.png"><div><h1>MyShop</h1></div></div></header><main class="page container"><h2>Confirm Your Order</h2><div id="order-summary"></div><div style="margin-top:12px"><button class="btn" onclick="placeOrderAndPay()">Proceed to Payment (bKash)</button><button class="btn secondary" onclick="location.href='/pages/products.html'">Continue Shopping</button></div></main><footer>© 2025 MyShop</footer></div><aside class="cart-drawer" id="cart-drawer" aria-hidden="true"><div class="cart-header"><strong>Your Cart</strong><button id="close-cart">Close</button></div><div class="cart-body" id="cart-items"></div><div class="cart-footer"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><span>Subtotal</span><strong id="cart-subtotal">৳0</strong></div></div></aside><script src="/js/app.js"></script><script>document.addEventListener('DOMContentLoaded',function(){const order=JSON.parse(localStorage.getItem('demo_order')||'{}');if(!order||!order.id){const items = JSON.parse(localStorage.getItem('demo_cart_v2')||'{}');const cart = Object.keys(items); if(cart.length===0){document.getElementById('order-summary').innerHTML = '<div style=\"color:#777\">No order draft found. Add items to cart to checkout.</div>'; return;} } const o = order.items || []; document.getElementById('order-summary').innerHTML = o.map(i=>`<div style=\"display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f4f4f4\"><div><strong>${i.title}</strong><div style=\"font-size:13px;color:#666\">Qty: ${i.qty}</div></div><div>৳${i.price*i.qty}</div></div>`).join('') + `<div style=\"display:flex;justify-content:space-between;margin-top:12px\"><strong>Subtotal</strong><strong>৳${order.subtotal}</strong></div><div style=\"margin-top:8px;color:#666\">Order ID: <strong>${order.id}</strong></div>`;});</script></body></html>\"\"\"
+(base / "pages" / "confirm.html").write_text(confirm_html, encoding="utf-8")
+
+payment_html = \"\"\"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Payment — MyShop</title><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/css/styles.css"></head><body><div class="container"><header class="header"><div class="brand"><img src="/images/logo.png"><div><h1>MyShop</h1></div></div></header><main class="page container"><h2>Payment Instructions — bKash SendMoney</h2><div style="background:#fff;padding:16px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,0.04)"><p>To complete your order, please send the total amount using <strong>bKash SendMoney</strong> to our merchant number:</p><h3 style="margin:6px 0;color:#111">8801814973095</h3><p>Please include your <strong>Order ID</strong> in the bKash reference/message.</p><div id="payment-summary" style="margin-top:12px"></div><div style="margin-top:12px;display:flex;gap:8px"><button class="btn" onclick="confirmPaymentAndFinish()">I have sent the money (Click to confirm)</button><a class="btn secondary" href="/pages/confirm.html">Back to Confirm</a></div></div></main><footer>© 2025 MyShop</footer></div><script src="/js/app.js"></script><script>document.addEventListener('DOMContentLoaded',function(){const order=JSON.parse(localStorage.getItem('demo_order')||'{}');if(!order||!order.id){document.getElementById('payment-summary').innerHTML = '<div style=\"color:#777\">No order found. Please go back and create an order.</div>'; return;}document.getElementById('payment-summary').innerHTML = '<div style=\"display:flex;justify-content:space-between\"><div>Order ID</div><div><strong>'+order.id+'</strong></div></div><div style=\"display:flex;justify-content:space-between;margin-top:8px\"><div>Total</div><div><strong>৳'+order.subtotal+'</strong></div></div>';});</script></body></html>\"\"\"
+(base / "pages" / "payment.html").write_text(payment_html, encoding="utf-8")
+
+thankyou_html = \"\"\"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Thank You — MyShop</title><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/css/styles.css"></head><body><div class="container"><header class="header"><div class="brand"><img src="/images/logo.png"><div><h1>MyShop</h1></div></div></header><main class="page container"><h2>Thank you for your order!</h2><div id="summary" style="background:#fff;padding:18px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,0.04)"><div id="order-info"></div><div style="margin-top:12px"><a href="/index.html" class="btn">Back to Home</a></div></div></main><footer>© 2025 MyShop</footer></div><script>document.addEventListener('DOMContentLoaded',function(){const order=JSON.parse(localStorage.getItem('demo_order')||'{}');if(!order||!order.id){document.getElementById('order-info').innerHTML = '<div style=\"color:#777\">No recent order found.</div>'; return;}document.getElementById('order-info').innerHTML = '<div>Order ID: <strong>'+order.id+'</strong></div><div style=\"margin-top:8px\">Paid: <strong>' + (order.paid ? 'Yes' : 'Pending') + '</strong></div><div style=\"margin-top:8px\">Total: <strong>৳'+order.subtotal+'</strong></div>';});</script></body></html>\"\"\"
+(base / "pages" / "thankyou.html").write_text(thankyou_html, encoding="utf-8")
+
+about_html = \"\"\"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>About — MyShop</title><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/css/styles.css"></head><body><div class="container"><header class="header"><div class="brand"><img src="/images/logo.png"><div><h1>MyShop</h1></div></div></header><main class="page container"><h2>About MyShop</h2><p>We make handmade jewelry inspired by Bengali craft traditions. Demo site includes categories, cart, checkout flow, and bKash instructions (merchant number displayed).</p></main><footer>© 2025 MyShop</footer></div></body></html>\"\"\"
+(base / "pages" / "about.html").write_text(about_html, encoding="utf-8")
+
+# README
+readme = \"\"\"This ZIP contains a demo e-commerce website:
+- index.html (home)
+- /css/styles.css
+- /js/app.js
+- /data/products.json (12 demo products across categories)
+- /images/* (placeholder product images, logo, banner)
+- /pages/products.html
+- /pages/product.html
+- /pages/confirm.html
+- /pages/payment.html (bKash instruction with merchant number 8801814973095)
+- /pages/thankyou.html
+
+How to use:
+- Unzip and serve folder with a static server (e.g., `python -m http.server`).
+- The demo checkout uses localStorage; orders stored in 'demo_order'. Payment page contains instructions (no real payment integration).
+\"\"\"
+(base / "README.txt").write_text(readme, encoding="utf-8")
+
+# Create ZIP
+zip_path = Path.cwd() / "ecommerce_website_full.zip"
+with ZipFile(zip_path, "w") as z:
+    for root, dirs, files in os.walk(base):
+        for file in files:
+            fp = Path(root) / file
+            arc = fp.relative_to(base)
+            z.write(fp, arc)
+
+print("Created:", zip_path)
