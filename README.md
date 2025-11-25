@@ -16,18 +16,18 @@ This repository contains the **full portfolio website** of Utpal Mandal, a profe
 
 ## 📁 Repository Structure
 UtpalMandal/
-├── index.html # Main HTML file
-├── css/
-│ └── styles.css # Styles, including floating shapes & particles
-├── js/
-│ └── main.js # GSAP animations, floating shapes, particles, scroll triggers
-├── images/
-│ ├── logo.png # Placeholder logo
-│ ├── headshot.jpg # Placeholder profile photo
-│ ├── portfolio1.jpg # Portfolio image placeholder
-│ ├── portfolio2.jpg
-│ └── portfolio3.jpg
-└── README.md # This file
+  |── index.html # Main HTML file
+  |── css/
+   └── styles.css # Styles, including floating shapes & particles
+  |── js/
+   └── main.js # GSAP animations, floating shapes, particles, scroll triggers
+  |── images/
+     └── logo.png # Placeholder logo
+     └── headshot.jpg # Placeholder profile photo
+     └── portfolio1.jpg # Portfolio image placeholder
+     └── portfolio2.jpg
+     └── portfolio3.jpg
+  └── README.md # This file
 
 ## 🛠 Technologies Used
 
