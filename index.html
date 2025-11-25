@@ -12,7 +12,19 @@
  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/ScrollTrigger.min.js" defer></script>
   <link rel="stylesheet" href="css/styles.css">
 </head>
+
+<!-- Website Body Start-->
 <body>
+  <!-- Particles canvas (fills background) -->
+<canvas id="particles-canvas" aria-hidden="true"></canvas>
+
+<!-- Floating shapes (absolute positioned) -->
+<div id="floating-shapes" aria-hidden="true">
+  <div class="float-shape s1"></div>
+  <div class="float-shape s2"></div>
+  <div class="float-shape s3"></div>
+</div>
+
   <div class="wrap">
     <header>
       <div class="logo">
